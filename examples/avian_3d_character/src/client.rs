@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use core::time::Duration;
 use leafwing_input_manager::prelude::*;
 use lightyear::prelude::client::*;
+use lightyear::prelude::input::leafwing::LeafwingSnapshot;
 use lightyear::prelude::input::InputBuffer;
 use lightyear::prelude::Controlled;
 use lightyear::prelude::*;
@@ -29,13 +30,21 @@ impl Plugin for ExampleClientPlugin {
 fn handle_character_actions(
     time: Res<Time>,
     spatial_query: SpatialQuery,
-    mut query: Query<
+    mut query_remote: Query<
         (
             &ActionState<CharacterAction>,
             &InputBuffer<ActionState<CharacterAction>>,
             CharacterQuery,
         ),
-        With<Predicted>,
+        (With<Predicted>, Without<Controlled>),
+    >,
+    mut query_local: Query<
+        (
+            &ActionState<CharacterAction>,
+            &InputBuffer<LeafwingSnapshot<CharacterAction>>,
+            CharacterQuery,
+        ),
+        (With<Predicted>, With<Controlled>),
     >,
     // In host-server mode, the server portion is already applying the
     // character actions and so we don't want to apply the character
@@ -44,7 +53,7 @@ fn handle_character_actions(
     timeline: Single<&LocalTimeline>,
 ) {
     let tick = timeline.tick();
-    for (action_state, input_buffer, mut character) in &mut query {
+    for (action_state, input_buffer, mut character) in &mut query_remote {
         // Use the current character action if it is present.
         if input_buffer.get(tick).is_some() {
             apply_character_action(&time, &spatial_query, action_state, &mut character);
@@ -60,6 +69,11 @@ fn handle_character_actions(
             // connection. Apply the default input (i.e. nothing pressed).
             apply_character_action(&time, &spatial_query, action_state, &mut character);
         }
+    }
+
+    // Apply character actions for locally controlled characters for optimiztic "prediction".
+    for (action_state, input_buffer, mut character) in &mut query_local {
+        apply_character_action(&time, &spatial_query, action_state, &mut character);
     }
 }
 
